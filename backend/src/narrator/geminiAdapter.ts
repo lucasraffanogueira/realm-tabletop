@@ -280,7 +280,8 @@ export class GeminiNarratorAdapter implements NarratorProvider {
 
 // Lê um corpo text/event-stream: junta linhas "data:" de cada evento (separado por linha em branco) e entrega o JSON.
 // Eventos com JSON inválido derrubam a leitura (falha explícita), nunca são ignorados em silêncio.
-export async function readGeminiSse(body: ReadableStream<Uint8Array>, onEvent: (event: unknown) => void): Promise<void> {
+// O formato OpenAI encerra com "data: [DONE]" (não é JSON): quem lê esse formato passa onDone. A Gemini não envia isso.
+export async function readGeminiSse(body: ReadableStream<Uint8Array>, onEvent: (event: unknown) => void, onDone?: () => void): Promise<void> {
   const reader = body.getReader()
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
@@ -290,6 +291,10 @@ export async function readGeminiSse(body: ReadableStream<Uint8Array>, onEvent: (
       .filter((line) => line.startsWith('data:'))
       .map((line) => line.slice(5).replace(/^ /, ''))
     if (dataLines.length === 0) return
+    if (onDone !== undefined && dataLines.join('\n').trim() === '[DONE]') {
+      onDone()
+      return
+    }
     onEvent(JSON.parse(dataLines.join('\n')))
   }
   for (;;) {

@@ -23,6 +23,9 @@ export type AvailabilityCode =
   | 'gemini_disabled'
   | 'gemini_model_missing'
   | 'gemini_key_missing'
+  | 'compatible_disabled'
+  | 'compatible_incomplete'
+  | 'compatible_key_missing'
 
 export interface NarratorAvailability {
   available: boolean
@@ -75,13 +78,15 @@ function unavailable(code: Exclude<AvailabilityCode, 'available'>, message: stri
 }
 
 export interface AvailabilityInput {
-  provider: 'simulated' | 'gemini' | null
+  provider: 'simulated' | 'gemini' | 'compatible' | null
   // Verdadeiro quando REALM_NARRATOR_PROVIDER tem um valor não reconhecido (nenhum provedor foi criado).
   invalidConfiguration: boolean
   storage: StorageClass
   integrationConfigured: boolean
   // Motivo específico da Gemini, vindo das Configurações do Narrador (COMANDO 077). Ausente ou null = sem motivo extra.
   geminiReason?: 'gemini_disabled' | 'gemini_model_missing' | 'gemini_key_missing' | null
+  // O mesmo para o serviço no formato OpenAI.
+  compatibleReason?: 'compatible_disabled' | 'compatible_incomplete' | 'compatible_key_missing' | null
 }
 
 // Decisão pura: não lê disco nem ambiente.
@@ -100,6 +105,20 @@ export function decideAvailability(input: AvailabilityInput): NarratorAvailabili
     }
     if (input.geminiReason === 'gemini_key_missing') {
       return unavailable('gemini_key_missing', 'Conecte uma chave da Gemini em Configurações do Narrador. Nada foi gravado.')
+    }
+    return input.integrationConfigured
+      ? AVAILABLE
+      : unavailable('not_configured', 'Narrador não configurado: a integração real não está configurada ou autorizada. Nenhuma narração foi iniciada e nada foi gravado.')
+  }
+  if (input.provider === 'compatible') {
+    if (input.compatibleReason === 'compatible_disabled') {
+      return unavailable('compatible_disabled', 'A narração por IA está desligada. Ligue-a em Configurações do Narrador. Nada foi gravado.')
+    }
+    if (input.compatibleReason === 'compatible_incomplete') {
+      return unavailable('compatible_incomplete', 'Escolha o serviço e o modelo em Configurações do Narrador. Nada foi gravado.')
+    }
+    if (input.compatibleReason === 'compatible_key_missing') {
+      return unavailable('compatible_key_missing', 'Conecte a chave do serviço em Configurações do Narrador. Nada foi gravado.')
     }
     return input.integrationConfigured
       ? AVAILABLE
@@ -128,6 +147,12 @@ export function availabilityErrorCode(code: AvailabilityCode): string {
     case 'gemini_model_missing':
       return 'narrator_model_missing'
     case 'gemini_key_missing':
+      return 'narrator_key_missing'
+    case 'compatible_disabled':
+      return 'narrator_disabled'
+    case 'compatible_incomplete':
+      return 'narrator_model_missing'
+    case 'compatible_key_missing':
       return 'narrator_key_missing'
     case 'available':
       return 'narrator_available'

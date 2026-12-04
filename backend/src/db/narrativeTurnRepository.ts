@@ -8,7 +8,13 @@ import { createNarrativeMessageInTransaction, findActiveReplyId } from './narrat
 import type { NarrativeMessageRecord } from './schema.js'
 
 export type TurnStatus = 'pending' | 'completed' | 'failed'
+// A coluna providerKind (migração 0009) só aceita estes dois valores e serve para separar o simulador da integração real:
+// 'gemini' = integração real, qualquer que seja o serviço. Qual serviço respondeu fica em providerLabel.
 export type ProviderKind = 'simulated' | 'gemini'
+
+export function storedProviderKind(kind: 'simulated' | 'gemini' | 'compatible'): ProviderKind {
+  return kind === 'simulated' ? 'simulated' : 'gemini'
+}
 
 export interface NarrativeTurnRecord {
   id: string

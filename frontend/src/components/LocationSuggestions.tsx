@@ -251,7 +251,7 @@ export function LocationSuggestionsBar({ campaignId, campaignName = '', onOpenTa
 
       {enabled && state !== null && !state.available && (
         <p className="location-notice" role="status">
-          O narrador (Gemini) não está disponível para sugerir locais agora. A narração continua normalmente.
+          O narrador não está disponível para sugerir locais agora. A narração continua normalmente.
         </p>
       )}
 

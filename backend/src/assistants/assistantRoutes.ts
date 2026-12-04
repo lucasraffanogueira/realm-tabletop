@@ -43,7 +43,7 @@ export function registerAssistantRoutes(app: FastifyInstance, databasePath: stri
   }
 
   const unavailable = (reply: FastifyReply) =>
-    reply.code(409).send({ error: 'O assistente precisa do narrador (Gemini) configurado e ligado nas Configurações do Narrador. Nada foi alterado.', code: 'assistant_unavailable' })
+    reply.code(409).send({ error: 'O assistente precisa do narrador configurado e ligado nas Configurações do Narrador. Nada foi alterado.', code: 'assistant_unavailable' })
 
   // ------------------------------------------------------------ Character Data
   app.post<{ Params: Params }>('/campaigns/:campaignId/assistants/character-data/plan', { preHandler: localOnly, bodyLimit: BODY_LIMIT }, async (request, reply) => {

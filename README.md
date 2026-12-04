@@ -1,15 +1,16 @@
 # Realm Tabletop
 
-Plataforma local de RPG de mesa com narrador por IA (Gemini): chat de narrativa, fichas, NPC Cards, guias do mestre,
+Plataforma local de RPG de mesa com narrador por IA (Gemini ou outro serviço): chat de narrativa, fichas, NPC Cards, guias do mestre,
 memória da campanha, dados e um Tabletop com mapas, tokens e cenários.
 
 Backend em Fastify e SQLite (`node:sqlite`); frontend em React e Vite. Tudo roda na sua máquina.
 
 ## Requisitos
 
-- Windows (a chave da Gemini fica no Gerenciador de Credenciais do Windows)
+- Windows (as chaves ficam no Gerenciador de Credenciais do Windows)
 - Node.js 24 ou mais novo (testado com o 26)
-- Uma chave da API Gemini, se quiser o narrador por IA
+- Uma chave de API, se quiser o narrador por IA: Gemini, ou um serviço no formato OpenAI (ou um servidor local)
+- As imagens usam somente a Gemini
 
 ## Instalar
 
@@ -39,10 +40,11 @@ Abre o backend em `http://127.0.0.1:3001` e o app em `http://localhost:5173`.
 ## Ligar o narrador
 
 A chave é cadastrada pela própria tela, em **Configurações → Provedor de IA**. Veja
-[docs/CONFIGURAR_GEMINI.md](docs/CONFIGURAR_GEMINI.md). Nunca coloque chave em arquivo do projeto.
+[docs/CONFIGURAR_GEMINI.md](docs/CONFIGURAR_GEMINI.md) ou
+[docs/CONFIGURAR_OUTROS_SERVICOS.md](docs/CONFIGURAR_OUTROS_SERVICOS.md). Nunca coloque chave em arquivo do projeto.
 
 Cada rodada pode fazer várias chamadas à API (narração, memória, cena). Campanhas grandes consomem muitos tokens:
-acompanhe o faturamento na sua conta Google.
+acompanhe o faturamento na conta do serviço.
 
 ## Testar
 

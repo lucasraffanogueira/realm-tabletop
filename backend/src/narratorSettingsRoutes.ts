@@ -9,18 +9,35 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { CREDENTIAL_STORE_LABEL, CredentialStoreError, APP_CREDENTIAL_TARGET, HISTORICAL_CREDENTIAL_TARGET } from './narrator/credentialStore.js'
 import {
+  COMPATIBLE_KEY_ADDRESSES_LIMIT,
   DEFAULT_NARRATOR_SETTINGS,
+  EMPTY_COMPATIBLE_SETTINGS,
+  compatibleComplete,
+  compatibleKeyRequired,
+  compatibleKeyStored,
   credentialTargetFor,
   deriveSettingsState,
   readNarratorSettings,
   THINKING_LEVELS,
   validateModelId,
+  type CompatibleSettings,
+  type NarratorProviderChoice,
   type ThinkingLevel,
   writeNarratorSettings,
   type NarratorSettings,
 } from './narrator/narratorSettings.js'
+import {
+  COMPATIBLE_SERVICES,
+  compatibleService,
+  credentialTargetForAddress,
+  isCompatibleApiKey,
+  validateBaseUrl,
+  validateCompatibleModelId,
+  type CompatibleServiceId,
+} from './narrator/compatibleServices.js'
+import { listCompatibleModels, testCompatibleConnection } from './narrator/compatibleAdapter.js'
 import { listGeminiModels, testGeminiConnection, type GeminiModelInfo } from './narrator/geminiAdapter.js'
-import { narratorAvailabilityFor, refreshGeminiFromSettings, type NarratorRuntime } from './narrativeTurnRoutes.js'
+import { narratorAvailabilityFor, refreshGeminiFromSettings, type NarratorRuntime, type SettingsBinding } from './narrativeTurnRoutes.js'
 
 // Última lista de modelos carregada por ação do usuário (memória do processo; some ao reiniciar). COMANDO 078.
 type ModelCatalog = { models: GeminiModelInfo[]; loadedAt: string; ignored: number }
@@ -97,6 +114,63 @@ function currentSettings(path: string): { settings: NarratorSettings; invalid: b
   return { settings: { ...DEFAULT_NARRATOR_SETTINGS }, invalid: read.status === 'invalid' }
 }
 
+function compatibleOf(settings: NarratorSettings): CompatibleSettings {
+  return settings.compatible ?? EMPTY_COMPATIBLE_SETTINGS
+}
+
+// Chave do serviço no formato OpenAI para UMA ação. A credencial é a do endereço salvo, nunca a de outro.
+// "missing" = o endereço exige chave e ela não está guardada.
+async function readCompatibleKey(store: SettingsBinding['store'], compatible: CompatibleSettings): Promise<{ status: 'ok'; apiKey: string | null } | { status: 'missing' }> {
+  if (compatible.baseUrl !== null && compatibleKeyStored(compatible)) {
+    const apiKey = await store.read(credentialTargetForAddress(compatible.baseUrl))
+    return apiKey === null ? { status: 'missing' } : { status: 'ok', apiKey }
+  }
+  return compatibleKeyRequired(compatible) ? { status: 'missing' } : { status: 'ok', apiKey: null }
+}
+
+function withoutKey(compatible: CompatibleSettings): CompatibleSettings {
+  const next = { ...compatible, keyAddresses: compatible.keyAddresses.filter((address) => address !== compatible.baseUrl), lastTest: null }
+  return { ...next, enabled: next.enabled && compatibleComplete(next) }
+}
+
+const KEY_GONE = { error: 'A chave não está mais no Gerenciador de Credenciais. Conecte a chave novamente.', code: 'credential_missing' }
+
+// Aplica a mudança pedida para o serviço compatível. Trocar de serviço ou de endereço desliga a narração: ela nunca
+// passa a usar outro destino sem o usuário ligar de novo.
+function applyCompatiblePatch(base: CompatibleSettings, raw: unknown): { ok: true; value: CompatibleSettings; enable: boolean | null } | { ok: false; error: string; code: string } {
+  const invalid = (error: string, code = 'invalid_settings') => ({ ok: false as const, error, code })
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return invalid('Dados do serviço inválidos.')
+  const patch = raw as Body
+  if (onlyKeys(patch, ['service', 'baseUrl', 'model', 'enabled']) !== null) return invalid('Campo não permitido nas configurações do narrador.')
+  let next: CompatibleSettings = { ...base }
+  if ('service' in patch) {
+    const service = compatibleService(patch.service as CompatibleServiceId)
+    if (service === null) return invalid('Serviço desconhecido.')
+    if (service.id !== base.service) next = { ...next, service: service.id, baseUrl: service.baseUrl, model: null, enabled: false, lastTest: null }
+  }
+  if ('baseUrl' in patch) {
+    const checked = validateBaseUrl(patch.baseUrl)
+    if (!checked.ok) return invalid(checked.reason, 'invalid_address')
+    if (next.service === null) return invalid('Escolha o serviço antes do endereço.')
+    if (checked.value !== next.baseUrl) next = { ...next, baseUrl: checked.value, enabled: false, lastTest: null }
+  }
+  if ('model' in patch) {
+    let model: string | null = null
+    if (patch.model !== null) {
+      const checked = validateCompatibleModelId(patch.model)
+      if (!checked.ok) return invalid(checked.reason, 'invalid_model')
+      model = checked.value
+    }
+    if (model !== next.model) next = { ...next, model, lastTest: null, enabled: model === null ? false : next.enabled }
+  }
+  let enable: boolean | null = null
+  if ('enabled' in patch) {
+    if (typeof patch.enabled !== 'boolean') return invalid('Valor de habilitação inválido.')
+    enable = patch.enabled
+  }
+  return { ok: true, value: next, enable }
+}
+
 export function registerNarratorSettingsRoutes(app: FastifyInstance, runtime: NarratorRuntime, databasePath: string): void {
   const binding = () => runtime.settings
 
@@ -106,7 +180,18 @@ export function registerNarratorSettingsRoutes(app: FastifyInstance, runtime: Na
     const settings = read.status === 'ok' ? read.settings : null
     const derived = deriveSettingsState(read.status === 'invalid' ? null : settings ?? DEFAULT_NARRATOR_SETTINGS, storeSupported)
     refreshGeminiFromSettings(runtime)
+    const compatible = settings === null ? EMPTY_COMPATIBLE_SETTINGS : compatibleOf(settings)
     return {
+      compatible: {
+        service: compatible.service,
+        baseUrl: compatible.baseUrl,
+        model: compatible.model,
+        enabled: compatible.enabled,
+        keyStored: compatibleKeyStored(compatible),
+        keyRequired: compatibleKeyRequired(compatible),
+        lastTest: compatible.lastTest,
+      },
+      services: COMPATIBLE_SERVICES.map(({ id, label, baseUrl }) => ({ id, label, baseUrl })),
       state: derived.state,
       stateMessage: derived.message,
       provider: settings?.provider ?? null,
@@ -138,14 +223,32 @@ export function registerNarratorSettingsRoutes(app: FastifyInstance, runtime: Na
     const b = binding()
     if (b === null) return missingBinding(reply)
     const body = bodyOf(request)
-    const extra = onlyKeys(body, ['provider', 'model', 'geminiEnabled', 'thinkingLevel'])
+    const extra = onlyKeys(body, ['provider', 'model', 'geminiEnabled', 'thinkingLevel', 'compatible'])
     if (extra !== null) return reply.code(400).send({ error: 'Campo não permitido nas configurações do narrador.', code: 'invalid_settings' })
     const { settings: base } = currentSettings(b.settingsPath)
     const next: NarratorSettings = { ...base }
     if ('provider' in body) {
-      if (body.provider !== null && body.provider !== 'gemini') return reply.code(400).send({ error: 'Escolha Google Gemini ou nenhum provedor.', code: 'invalid_settings' })
-      next.provider = body.provider as 'gemini' | null
-      if (next.provider === null) next.geminiEnabled = false
+      if (body.provider !== null && body.provider !== 'gemini' && body.provider !== 'compatible') {
+        return reply.code(400).send({ error: 'Escolha Google Gemini, outro serviço ou nenhum provedor.', code: 'invalid_settings' })
+      }
+      next.provider = body.provider as NarratorProviderChoice
+      if (next.provider !== 'gemini') next.geminiEnabled = false
+      if (next.provider !== 'compatible' && next.compatible) next.compatible = { ...next.compatible, enabled: false }
+    }
+    if ('compatible' in body) {
+      const patched = applyCompatiblePatch(compatibleOf(next), body.compatible)
+      if (!patched.ok) return reply.code(400).send({ error: patched.error, code: patched.code })
+      let compatible = patched.value
+      if (patched.enable !== null) {
+        if (patched.enable && (next.provider !== 'compatible' || !compatibleComplete(compatible))) {
+          return reply.code(409).send({
+            error: 'Para ligar a narração, informe o serviço, a chave e o modelo primeiro. Nenhuma narração foi iniciada.',
+            code: 'narrator_settings_incomplete',
+          })
+        }
+        compatible = { ...compatible, enabled: patched.enable }
+      }
+      next.compatible = { ...compatible, enabled: compatible.enabled && compatibleComplete(compatible) }
     }
     if ('model' in body) {
       if (body.model === null) {
@@ -272,6 +375,58 @@ export function registerNarratorSettingsRoutes(app: FastifyInstance, runtime: Na
     return view(b.settingsPath, b.storeSupported)
   })
 
+  // Chave do serviço no formato OpenAI. O endereço vai junto e precisa ser o salvo: a chave nunca é guardada para um
+  // endereço diferente do que o usuário está vendo.
+  app.post<{ Body: Body }>('/narrator/compatible/credential', { preHandler: localOnly, bodyLimit: 4096 }, async (request, reply) => {
+    const b = binding()
+    if (b === null) return missingBinding(reply)
+    if (!b.storeSupported) return storeErrorReply(reply, new CredentialStoreError('unsupported', ''))
+    const body = bodyOf(request)
+    if (onlyKeys(body, ['apiKey', 'replace', 'baseUrl']) !== null) return reply.code(400).send({ error: 'Campo não permitido.', code: 'invalid_settings' })
+    const raw = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
+    if (!isCompatibleApiKey(raw)) return reply.code(400).send({ error: 'O formato da chave não é válido. Copie a chave inteira, sem espaços.', code: 'invalid_key_format' })
+    if (body.replace !== undefined && typeof body.replace !== 'boolean') return reply.code(400).send({ error: 'Confirmação inválida.', code: 'invalid_settings' })
+    const { settings: base } = currentSettings(b.settingsPath)
+    const compatible = compatibleOf(base)
+    if (compatible.baseUrl === null || body.baseUrl !== compatible.baseUrl) {
+      return reply.code(409).send({ error: 'O endereço mudou. Salve o endereço e cadastre a chave de novo.', code: 'address_mismatch' })
+    }
+    const address = compatible.baseUrl
+    const addresses = [...compatible.keyAddresses.filter((item) => item !== address), address]
+    try {
+      const present = (await b.store.presence(credentialTargetForAddress(address))) === 'present'
+      if (present && compatibleKeyStored(compatible) && body.replace !== true) {
+        return reply.code(409).send({ error: 'Já existe uma chave guardada para este endereço. Confirme a substituição para trocá-la.', code: 'credential_replace_confirmation_required' })
+      }
+      await b.store.write(credentialTargetForAddress(address), raw)
+      // A lista é limitada: a chave do endereço mais antigo é removida junto com o registro.
+      while (addresses.length > COMPATIBLE_KEY_ADDRESSES_LIMIT) await b.store.remove(credentialTargetForAddress(addresses.shift() as string))
+    } catch (error) {
+      return storeErrorReply(reply, error)
+    }
+    if (!persistOrFail(reply, b.settingsPath, { ...base, compatible: { ...compatible, keyAddresses: addresses, lastTest: null } })) return reply
+    return view(b.settingsPath, b.storeSupported)
+  })
+
+  // Remove a chave do endereço salvo.
+  app.delete<{ Body: Body }>('/narrator/compatible/credential', { preHandler: localOnly, bodyLimit: 1024 }, async (request, reply) => {
+    const b = binding()
+    if (b === null) return missingBinding(reply)
+    if (bodyOf(request).confirm !== true) return reply.code(400).send({ error: 'Confirme a remoção para continuar.', code: 'confirmation_required' })
+    const { settings: base } = currentSettings(b.settingsPath)
+    const compatible = compatibleOf(base)
+    if (compatible.baseUrl === null || !compatibleKeyStored(compatible)) {
+      return reply.code(409).send({ error: 'Nenhuma chave está conectada para este endereço.', code: 'credential_not_connected' })
+    }
+    try {
+      await b.store.remove(credentialTargetForAddress(compatible.baseUrl))
+    } catch (error) {
+      return storeErrorReply(reply, error)
+    }
+    if (!persistOrFail(reply, b.settingsPath, { ...base, compatible: withoutKey(compatible) })) return reply
+    return view(b.settingsPath, b.storeSupported)
+  })
+
   // Teste de conexão: uma única requisição, somente com confirmação explícita. Não grava texto nenhum como narrativa.
   app.post<{ Body: Body }>('/narrator/test-connection', { preHandler: localOnly, bodyLimit: 1024 }, async (request, reply) => {
     const b = binding()
@@ -279,6 +434,32 @@ export function registerNarratorSettingsRoutes(app: FastifyInstance, runtime: Na
     const body = bodyOf(request)
     if (body.confirm !== true) return reply.code(400).send({ error: 'Confirme o teste para continuar. O teste faz uma requisição real ao provedor.', code: 'confirmation_required' })
     const { settings: base } = currentSettings(b.settingsPath)
+    if (base.provider === 'compatible') {
+      const compatible = compatibleOf(base)
+      if (!compatibleComplete(compatible) || compatible.baseUrl === null || compatible.model === null) {
+        return reply.code(409).send({ error: 'Escolha o modelo e conecte uma chave antes de testar a conexão.', code: 'narrator_test_not_ready' })
+      }
+      let key: Awaited<ReturnType<typeof readCompatibleKey>>
+      try {
+        key = await readCompatibleKey(b.store, compatible)
+      } catch (error) {
+        return storeErrorReply(reply, error)
+      }
+      if (key.status === 'missing') {
+        if (!persistOrFail(reply, b.settingsPath, { ...base, compatible: withoutKey(compatible) })) return reply
+        return reply.code(409).send(KEY_GONE)
+      }
+      const outcome = await testCompatibleConnection({
+        baseUrl: compatible.baseUrl,
+        model: compatible.model,
+        apiKey: key.apiKey,
+        maxTokensField: compatibleService(compatible.service)?.maxTokensField,
+        timeoutMs: b.testTimeoutMs,
+      })
+      const lastTest = { at: new Date().toISOString(), ok: outcome.ok, code: outcome.code }
+      if (!persistOrFail(reply, b.settingsPath, { ...base, compatible: { ...compatible, lastTest } })) return reply
+      return { ok: outcome.ok, code: outcome.code, message: outcome.message, settings: view(b.settingsPath, b.storeSupported) }
+    }
     const target = credentialTargetFor(base.credentialSource)
     if (base.provider !== 'gemini' || base.model === null || target === null || !base.credentialStored) {
       return reply.code(409).send({ error: 'Escolha o modelo e conecte uma chave antes de testar a conexão.', code: 'narrator_test_not_ready' })
@@ -302,10 +483,14 @@ export function registerNarratorSettingsRoutes(app: FastifyInstance, runtime: Na
   // Lista de modelos (COMANDO 078). Carregar exige confirmação: lê a chave e faz UMA requisição de listagem
   // (GET /v1beta/models), sem gerar texto. Nada muda nas preferências: o modelo só muda quando o usuário salva um.
   // A última lista fica só na memória do servidor, para reabrir a janela sem nova requisição.
+  // Cada provedor e endereço tem a própria lista: a da Gemini nunca aparece para outro serviço.
+  const catalogKey = (settingsPath: string, settings: NarratorSettings) =>
+    settings.provider === 'compatible' ? `${settingsPath}|${compatibleOf(settings).baseUrl ?? ''}` : settingsPath
+
   app.get('/narrator/models', { preHandler: localOnly }, async (_request, reply) => {
     const b = binding()
     if (b === null) return missingBinding(reply)
-    return modelCatalogs.get(b.settingsPath) ?? { models: [], loadedAt: null, ignored: 0 }
+    return modelCatalogs.get(catalogKey(b.settingsPath, currentSettings(b.settingsPath).settings)) ?? { models: [], loadedAt: null, ignored: 0 }
   })
 
   app.post<{ Body: Body }>('/narrator/models', { preHandler: localOnly, bodyLimit: 1024 }, async (request, reply) => {
@@ -314,6 +499,24 @@ export function registerNarratorSettingsRoutes(app: FastifyInstance, runtime: Na
     const body = bodyOf(request)
     if (body.confirm !== true) return reply.code(400).send({ error: 'Confirme para carregar a lista. Ela faz uma requisição ao provedor com a sua chave.', code: 'confirmation_required' })
     const { settings: base } = currentSettings(b.settingsPath)
+    if (base.provider === 'compatible') {
+      const compatible = compatibleOf(base)
+      if (compatible.baseUrl === null || (compatibleKeyRequired(compatible) && !compatibleKeyStored(compatible))) {
+        return reply.code(409).send({ error: 'Escolha o serviço e conecte uma chave antes de carregar os modelos.', code: 'narrator_models_not_ready' })
+      }
+      let key: Awaited<ReturnType<typeof readCompatibleKey>>
+      try {
+        key = await readCompatibleKey(b.store, compatible)
+      } catch (error) {
+        return storeErrorReply(reply, error)
+      }
+      if (key.status === 'missing') return reply.code(409).send(KEY_GONE)
+      const listed = await listCompatibleModels({ baseUrl: compatible.baseUrl, apiKey: key.apiKey, timeoutMs: b.testTimeoutMs })
+      if (!listed.ok) return reply.code(502).send({ error: listed.message, code: `models_${listed.code}` })
+      const loaded: ModelCatalog = { models: listed.models, loadedAt: new Date().toISOString(), ignored: listed.ignored }
+      modelCatalogs.set(catalogKey(b.settingsPath, base), loaded)
+      return loaded
+    }
     const target = credentialTargetFor(base.credentialSource)
     if (base.provider !== 'gemini' || target === null || !base.credentialStored) {
       return reply.code(409).send({ error: 'Escolha a Gemini e conecte uma chave antes de carregar os modelos.', code: 'narrator_models_not_ready' })

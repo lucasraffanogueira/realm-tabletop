@@ -166,8 +166,8 @@ try {
       const response = await fetch('/api/narrator/settings')
       return (await response.json()).provider === 'gemini'
     })
-    await dialog().getByLabel('Identificador do modelo').fill(FAKE_MODEL)
-    await dialog().getByRole('button', { name: 'Salvar modelo' }).click()
+    await dialog().getByLabel('Identificador do modelo', { exact: true }).fill(FAKE_MODEL)
+    await dialog().getByRole('button', { name: 'Salvar modelo', exact: true }).click()
     await dialog().getByText('Modelo salvo. Ele não é testado até você confirmar o teste de conexão.').waitFor({ timeout: 10000 })
   })
 
@@ -221,7 +221,7 @@ try {
     await openButton.waitFor({ timeout: 20000 })
     await openButton.click()
     await dialog().waitFor({ timeout: 10000 })
-    assert.equal(await dialog().getByLabel('Identificador do modelo').inputValue(), FAKE_MODEL)
+    assert.equal(await dialog().getByLabel('Identificador do modelo', { exact: true }).inputValue(), FAKE_MODEL)
     assert.equal(await dialog().getByRole('checkbox', { name: 'Usar a Gemini para narrar as ações do jogador' }).isChecked(), false)
     assert.equal(await dialog().getByRole('radio', { name: 'Google Gemini' }).isChecked(), true)
     assert.ok(!(await page.content()).includes(FAKE_KEY))

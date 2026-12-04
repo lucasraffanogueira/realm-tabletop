@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, unlinkSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
+import { COMPATIBLE_SERVICE_IDS, isLoopbackAddress, validateBaseUrl, validateCompatibleModelId, type CompatibleServiceId } from './compatibleServices.js'
 import { APP_CREDENTIAL_TARGET, HISTORICAL_CREDENTIAL_TARGET } from './credentialStore.js'
 
 export const NARRATOR_SETTINGS_FILE_NAME = 'narrator-settings.json'
@@ -28,9 +29,39 @@ export interface LastTestResult {
 export const THINKING_LEVELS = ['default', 'low', 'medium', 'high'] as const
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number]
 
+export type NarratorProviderChoice = 'gemini' | 'compatible' | null
+
+// Serviço no formato OpenAI. Separado dos campos da Gemini, que continuam valendo para as imagens.
+export interface CompatibleSettings {
+  service: CompatibleServiceId | null
+  baseUrl: string | null
+  model: string | null
+  // Endereços que têm chave guardada no Gerenciador de Credenciais (a chave em si nunca fica aqui).
+  keyAddresses: string[]
+  enabled: boolean
+  lastTest: LastTestResult | null
+}
+
+export const EMPTY_COMPATIBLE_SETTINGS: CompatibleSettings = { service: null, baseUrl: null, model: null, keyAddresses: [], enabled: false, lastTest: null }
+export const COMPATIBLE_KEY_ADDRESSES_LIMIT = 20
+
+export function compatibleKeyStored(settings: CompatibleSettings): boolean {
+  return settings.baseUrl !== null && settings.keyAddresses.includes(settings.baseUrl)
+}
+
+// Servidor no próprio computador não exige chave.
+export function compatibleKeyRequired(settings: CompatibleSettings): boolean {
+  return settings.baseUrl !== null && !isLoopbackAddress(settings.baseUrl)
+}
+
+// Tem endereço, modelo e (quando exigida) chave.
+export function compatibleComplete(settings: CompatibleSettings): boolean {
+  return settings.baseUrl !== null && settings.model !== null && (!compatibleKeyRequired(settings) || compatibleKeyStored(settings))
+}
+
 export interface NarratorSettings {
   schemaVersion: typeof NARRATOR_SETTINGS_SCHEMA_VERSION
-  provider: 'gemini' | null
+  provider: NarratorProviderChoice
   geminiEnabled: boolean
   model: string | null
   thinkingLevel: ThinkingLevel
@@ -38,6 +69,8 @@ export interface NarratorSettings {
   // Verdadeiro somente depois de uma gravação ou de uma confirmação de presença feita pelo usuário.
   credentialStored: boolean
   lastTest: LastTestResult | null
+  // Só existe depois que o usuário configura um serviço no formato OpenAI (arquivos antigos continuam válidos).
+  compatible?: CompatibleSettings
 }
 
 export const DEFAULT_NARRATOR_SETTINGS: NarratorSettings = {
@@ -78,14 +111,48 @@ export function validateModelId(raw: unknown): ModelValidation {
 
 export type SettingsReadResult = { status: 'absent' } | { status: 'ok'; settings: NarratorSettings } | { status: 'invalid'; reason: string }
 
+function parseLastTest(raw: unknown): LastTestResult | null | undefined {
+  if (raw === null) return null
+  const t = raw as Record<string, unknown>
+  if (typeof t !== 'object' || typeof t.at !== 'string' || typeof t.ok !== 'boolean' || typeof t.code !== 'string') return undefined
+  return { at: t.at, ok: t.ok, code: t.code }
+}
+
+function normalizedAddress(raw: unknown): raw is string {
+  const checked = validateBaseUrl(raw)
+  return checked.ok && checked.value === raw
+}
+
+function parseCompatible(raw: unknown): CompatibleSettings | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  if (Object.keys(record).some((key) => !(key in EMPTY_COMPATIBLE_SETTINGS))) return null
+  if (record.service !== null && !(COMPATIBLE_SERVICE_IDS as readonly unknown[]).includes(record.service)) return null
+  if (record.baseUrl !== null && !normalizedAddress(record.baseUrl)) return null
+  if (record.model !== null && !validateCompatibleModelId(record.model).ok) return null
+  const addresses = record.keyAddresses
+  if (!Array.isArray(addresses) || addresses.length > COMPATIBLE_KEY_ADDRESSES_LIMIT || !addresses.every(normalizedAddress)) return null
+  if (typeof record.enabled !== 'boolean') return null
+  const lastTest = parseLastTest(record.lastTest)
+  if (lastTest === undefined) return null
+  return {
+    service: record.service as CompatibleServiceId | null,
+    baseUrl: record.baseUrl as string | null,
+    model: record.model as string | null,
+    keyAddresses: [...(addresses as string[])],
+    enabled: record.enabled,
+    lastTest,
+  }
+}
+
 // Validação estrita: qualquer campo inesperado torna o arquivo inválido (o narrador fica indisponível, sem fallback).
 export function parseNarratorSettings(data: unknown): SettingsReadResult {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return { status: 'invalid', reason: 'formato inesperado' }
   const record = data as Record<string, unknown>
-  const allowed = new Set(Object.keys(DEFAULT_NARRATOR_SETTINGS))
+  const allowed = new Set([...Object.keys(DEFAULT_NARRATOR_SETTINGS), 'compatible'])
   for (const key of Object.keys(record)) if (!allowed.has(key)) return { status: 'invalid', reason: 'campo desconhecido' }
   if (record.schemaVersion !== NARRATOR_SETTINGS_SCHEMA_VERSION) return { status: 'invalid', reason: 'versão de esquema desconhecida' }
-  if (record.provider !== null && record.provider !== 'gemini') return { status: 'invalid', reason: 'provedor desconhecido' }
+  if (record.provider !== null && record.provider !== 'gemini' && record.provider !== 'compatible') return { status: 'invalid', reason: 'provedor desconhecido' }
   if (typeof record.geminiEnabled !== 'boolean') return { status: 'invalid', reason: 'habilitação inválida' }
   let model: string | null = null
   if (record.model !== null) {
@@ -104,22 +171,26 @@ export function parseNarratorSettings(data: unknown): SettingsReadResult {
   if (typeof record.credentialStored !== 'boolean') return { status: 'invalid', reason: 'estado de credencial inválido' }
   if (record.credentialStored === false && record.credentialSource !== 'none') return { status: 'invalid', reason: 'origem sem credencial registrada' }
   if (record.credentialStored === true && record.credentialSource === 'none') return { status: 'invalid', reason: 'credencial sem origem' }
-  let lastTest: LastTestResult | null = null
-  if (record.lastTest !== null) {
-    const t = record.lastTest as Record<string, unknown>
-    if (typeof t !== 'object' || t === null || typeof t.at !== 'string' || typeof t.ok !== 'boolean' || typeof t.code !== 'string') {
-      return { status: 'invalid', reason: 'resultado de teste inválido' }
-    }
-    lastTest = { at: t.at, ok: t.ok, code: t.code }
-  }
+  const lastTest = parseLastTest(record.lastTest)
+  if (lastTest === undefined) return { status: 'invalid', reason: 'resultado de teste inválido' }
   if (record.geminiEnabled === true && (record.provider !== 'gemini' || model === null || record.credentialStored !== true)) {
     return { status: 'invalid', reason: 'narração habilitada sem provedor, modelo ou credencial' }
+  }
+  let compatible: CompatibleSettings | undefined
+  if (record.compatible !== undefined) {
+    const parsed = parseCompatible(record.compatible)
+    if (parsed === null) return { status: 'invalid', reason: 'serviço compatível inválido' }
+    if (parsed.enabled && (record.provider !== 'compatible' || !compatibleComplete(parsed))) {
+      return { status: 'invalid', reason: 'narração habilitada sem endereço, modelo ou credencial' }
+    }
+    compatible = parsed
   }
   return {
     status: 'ok',
     settings: {
       schemaVersion: NARRATOR_SETTINGS_SCHEMA_VERSION,
-      provider: record.provider as 'gemini' | null,
+      ...(compatible === undefined ? {} : { compatible }),
+      provider: record.provider as NarratorProviderChoice,
       geminiEnabled: record.geminiEnabled,
       model,
       thinkingLevel: thinkingRaw as ThinkingLevel,
@@ -167,10 +238,17 @@ export function deriveSettingsState(settings: NarratorSettings | null, storeSupp
   if (settings === null) return { state: 'invalid', message: 'O arquivo de preferências do narrador está inválido. A narração automática está desligada.' }
   if (!storeSupported) return { state: 'unavailable', message: 'O Gerenciador de Credenciais do Windows não está disponível neste sistema.' }
   if (settings.provider === null) return { state: 'not_configured', message: 'Nenhum provedor escolhido. O narrador automático não está configurado.' }
-  if (settings.model === null || !settings.credentialStored) {
+  let lastTest = settings.lastTest
+  if (settings.provider === 'compatible') {
+    const compatible = settings.compatible ?? EMPTY_COMPATIBLE_SETTINGS
+    if (!compatibleComplete(compatible)) {
+      return { state: 'not_configured', message: 'Escolha o serviço, conecte uma chave e informe o modelo para configurar o narrador.' }
+    }
+    lastTest = compatible.lastTest
+  } else if (settings.model === null || !settings.credentialStored) {
     return { state: 'not_configured', message: 'Escolha o modelo e conecte uma chave para configurar o narrador.' }
   }
-  if (settings.lastTest === null) return { state: 'key_unverified', message: 'Chave conectada, mas ainda não testada.' }
-  if (settings.lastTest.ok) return { state: 'ready', message: 'Chave conectada e testada com sucesso.' }
+  if (lastTest === null) return { state: 'key_unverified', message: 'Chave conectada, mas ainda não testada.' }
+  if (lastTest.ok) return { state: 'ready', message: 'Chave conectada e testada com sucesso.' }
   return { state: 'error', message: 'O último teste de conexão falhou. Veja o motivo abaixo.' }
 }

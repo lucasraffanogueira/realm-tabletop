@@ -39,7 +39,7 @@ const MSG_DB = 'O banco de dados não está disponível. Nada foi alterado.'
 const MSG_PENDING = 'As sugestões de local ainda não estão disponíveis neste banco (migração 0016 pendente). Nada foi alterado.'
 const MSG_NO_CAMPAIGN = 'Campanha não encontrada.'
 const MSG_NO_OFFER = 'Sugestão não encontrada nesta campanha.'
-const MSG_UNAVAILABLE = 'O narrador não está configurado para sugerir locais (Gemini sem chave ou desligada). Nada foi criado.'
+const MSG_UNAVAILABLE = 'O narrador não está configurado para sugerir locais (sem chave ou desligado). Nada foi criado.'
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
 export interface LocationRoutesRuntime extends LocationRuntime {

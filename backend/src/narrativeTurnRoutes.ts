@@ -29,6 +29,7 @@ import {
   hasNarrativeTurnsTable,
   insertTurnWithAction,
   listTurns,
+  storedProviderKind,
   takeOverPendingTurn,
   type FinishResult,
   type InsertTurnResult,
@@ -50,10 +51,13 @@ import {
   NARRATOR_MAX_RESPONSE_CHARACTERS,
   NARRATOR_TIMEOUT_MS_DEFAULT,
   type NarratorProvider,
+  type TextModelAdapter,
 } from './narrator/provider.js'
 import { SimulatedNarratorProvider, type SimulatedStep } from './narrator/simulatedProvider.js'
 import { availabilityErrorCode, classifyStorage, decideAvailability, type NarratorAvailability } from './narrator/availability.js'
 import { GeminiNarratorAdapter } from './narrator/geminiAdapter.js'
+import { CompatibleNarratorAdapter } from './narrator/compatibleAdapter.js'
+import { compatibleService, credentialTargetForAddress } from './narrator/compatibleServices.js'
 import { scheduleAutoSummary, scheduleAutoUpdate, type MemoryRuntime } from './memory/memoryCore.js'
 import type { UpdateProvider } from './memory/autoUpdate.js'
 import { effectiveNomenclature } from './memory/memoryStore.js'
@@ -63,7 +67,15 @@ import { MemoryMemoryStore, type MemoryStore } from './memory/memoryStore.js'
 import { createTextSummaryProvider } from './memory/summaryPrompt.js'
 import type { SummaryProvider } from './memory/autoSummary.js'
 import { NOT_AUTHORIZED_CREDENTIALS, storedCredentialSource } from './narrator/credentials.js'
-import { credentialTargetFor, readNarratorSettings, type NarratorSettings } from './narrator/narratorSettings.js'
+import {
+  EMPTY_COMPATIBLE_SETTINGS,
+  compatibleKeyRequired,
+  compatibleKeyStored,
+  credentialTargetFor,
+  readNarratorSettings,
+  type CompatibleSettings,
+  type NarratorSettings,
+} from './narrator/narratorSettings.js'
 import type { CredentialStore } from './narrator/credentialStore.js'
 import { SimulatedLocationText, scheduleLocationDetection, type LocationTextProvider } from './tabletop/locationDetection.js'
 
@@ -91,7 +103,7 @@ export interface NarratorRuntime {
   // Última leitura do arquivo de preferências (null = ausente ou inválido).
   settingsValue: NarratorSettings | null
   timeoutMs: number
-  // Estado público da integração Gemini (sem a chave). null quando o provedor atual não é o adaptador.
+  // Estado público da integração real (sem a chave). null quando o provedor atual não é um adaptador.
   integrationStatus: () => { configured: boolean; reason: string } | null
   // Ganchos de teste (REALM_NARRATOR_TEST_HOOKS=1). Desligados por padrão.
   testHooks: boolean
@@ -99,9 +111,9 @@ export interface NarratorRuntime {
   running: Map<string, { leaseId: string; controller: AbortController }>
   // Memória (COMANDO 079): diário, preferências e o provedor da consolidação do resumo.
   memory: MemoryRuntime
-  // Adaptador do modelo para a consolidação (saída maior que a da narração). null sem Gemini configurada.
-  summaryAdapter: GeminiNarratorAdapter | null
-  // Sugestões de local (migração 0016): provedor de texto (Gemini, mesma credencial) ou o simulador de teste. null = indisponível.
+  // Adaptador do modelo para as tarefas automáticas (saída maior que a da narração). null sem modelo real configurado.
+  summaryAdapter: TextModelAdapter | null
+  // Sugestões de local (migração 0016): provedor de texto (o mesmo da narração) ou o simulador de teste. null = indisponível.
   locationText: () => LocationTextProvider | null
   // Simulador de local: só com REALM_NARRATOR_TEST_HOOKS=1. Roteiro via /narrator/test/location-script.
   simulatedLocation: SimulatedLocationText | null
@@ -171,7 +183,7 @@ export function createNarratorRuntime(options: {
 }
 
 // Provedor de texto para as sugestões de local: o mesmo modelo e a mesma credencial da narração, em outro papel.
-// Sem Gemini configurada: null (a detecção fica desligada e a narração segue normal).
+// Sem modelo real configurado: null (a detecção fica desligada e a narração segue normal).
 function locationTextFrom(runtime: NarratorRuntime): LocationTextProvider | null {
   refreshGeminiFromSettings(runtime)
   const adapter = runtime.summaryAdapter
@@ -194,7 +206,7 @@ function locationTextFrom(runtime: NarratorRuntime): LocationTextProvider | null
   }
 }
 
-// Provedor da consolidação: o mesmo modelo e a mesma credencial da narração, em outro papel. Sem Gemini configurada: null.
+// Provedor da consolidação: o mesmo modelo e a mesma credencial da narração, em outro papel. Sem modelo real: null.
 function summaryProviderFrom(runtime: NarratorRuntime): SummaryProvider | null {
   refreshGeminiFromSettings(runtime)
   const adapter = runtime.summaryAdapter
@@ -220,7 +232,7 @@ function nomenclatureSystemText(runtime: NarratorRuntime, campaignId: string, sy
   return guidance.length === 0 ? systemText : `${systemText}\n\n${guidance}`
 }
 
-// Extrator do Auto-Update (COMANDO 079): mesmo adaptador Gemini da consolidação; sem chave, retorna null.
+// Extrator do Auto-Update (COMANDO 079): mesmo adaptador da consolidação; sem chave, retorna null.
 function updateProviderFrom(runtime: NarratorRuntime): UpdateProvider | null {
   refreshGeminiFromSettings(runtime)
   const adapter = runtime.summaryAdapter
@@ -249,7 +261,30 @@ const fail = (status: number, error: string, code?: string, extra: Record<string
   body: code ? { error, code, ...extra } : { error, ...extra },
 })
 
-// Relê as preferências da interface e ajusta o provedor Gemini. Não acessa a credencial: só cria a referência.
+// Adaptadores do serviço no formato OpenAI (narração com streaming; tarefas automáticas sem). Não acessa a credencial.
+function useCompatible(runtime: NarratorRuntime, binding: SettingsBinding, compatible: CompatibleSettings): void {
+  const service = compatibleService(compatible.service)
+  const credentials =
+    compatible.baseUrl !== null && compatibleKeyStored(compatible)
+      ? storedCredentialSource(binding.store, credentialTargetForAddress(compatible.baseUrl), true)
+      : compatibleKeyRequired(compatible)
+        ? NOT_AUTHORIZED_CREDENTIALS
+        : null
+  const options = {
+    baseUrl: compatible.baseUrl,
+    model: compatible.model,
+    credentials,
+    serviceLabel: service?.label ?? 'Serviço no formato OpenAI',
+    maxTokensField: service?.maxTokensField,
+    streamUsage: service?.streamUsage,
+  }
+  const adapter = new CompatibleNarratorAdapter({ ...options, streaming: true })
+  runtime.provider = adapter
+  runtime.summaryAdapter = new CompatibleNarratorAdapter(options)
+  runtime.integrationStatus = () => adapter.status()
+}
+
+// Relê as preferências da interface e ajusta o provedor real. Não acessa a credencial: só cria a referência.
 // Arquivo ausente = sem provedor (não configurado). Arquivo inválido = configuração inválida, sem fallback.
 export function refreshGeminiFromSettings(runtime: NarratorRuntime): void {
   if (runtime.settings === null) return
@@ -265,6 +300,10 @@ export function refreshGeminiFromSettings(runtime: NarratorRuntime): void {
   const settings = read.settings
   runtime.settingsValue = settings
   runtime.invalidConfiguration = false
+  if (settings.provider === 'compatible') {
+    useCompatible(runtime, runtime.settings, settings.compatible ?? EMPTY_COMPATIBLE_SETTINGS)
+    return
+  }
   if (settings.provider !== 'gemini') {
     runtime.provider = null
     runtime.summaryAdapter = null
@@ -297,6 +336,16 @@ export function geminiReasonFor(runtime: NarratorRuntime): 'gemini_disabled' | '
   return null
 }
 
+export function compatibleReasonFor(runtime: NarratorRuntime): 'compatible_disabled' | 'compatible_incomplete' | 'compatible_key_missing' | null {
+  const settings = runtime.settingsValue
+  if (settings === null || settings.provider !== 'compatible') return null
+  const compatible = settings.compatible ?? EMPTY_COMPATIBLE_SETTINGS
+  if (compatible.baseUrl === null || compatible.model === null) return 'compatible_incomplete'
+  if (compatibleKeyRequired(compatible) && !compatibleKeyStored(compatible)) return 'compatible_key_missing'
+  if (!compatible.enabled) return 'compatible_disabled'
+  return null
+}
+
 // Disponibilidade do narrador para uma operação (COMANDO 076-S e 077). Classifica o armazenamento sem abrir o banco.
 // Não lê a credencial: a chave só é lida quando uma requisição real já foi decidida.
 export function narratorAvailabilityFor(runtime: NarratorRuntime, databasePath: string): NarratorAvailability {
@@ -309,6 +358,7 @@ export function narratorAvailabilityFor(runtime: NarratorRuntime, databasePath: 
     storage: classifyStorage(databasePath, runtime.environment),
     integrationConfigured: integration !== null && integration.configured,
     geminiReason: geminiReasonFor(runtime),
+    compatibleReason: compatibleReasonFor(runtime),
   })
 }
 
@@ -622,7 +672,7 @@ export async function startTurn(runtime: NarratorRuntime, databasePath: string, 
     inserted = insertTurnWithAction(writer.db, campaignId, {
       clientRequestId: input.clientRequestId,
       content: input.content,
-      providerKind: provider.kind,
+      providerKind: storedProviderKind(provider.kind),
       providerLabel: provider.label,
       contextSummary: precheckReport ? contextView(precheckReport) : {},
       leaseId,

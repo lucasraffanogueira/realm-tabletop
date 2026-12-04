@@ -15,6 +15,7 @@ import {
 } from '../api/narratorSettingsApi'
 import { useModal } from '../hooks/useModal'
 import { ImageSettingsSection } from './ImageAiPanels'
+import { NarratorServiceSections, type RunSettings } from './NarratorServiceSections'
 import {
   API_KEY_MAX_LENGTH,
   API_KEY_MIN_LENGTH,
@@ -34,7 +35,7 @@ import {
 const THINKING_LABEL = { low: 'baixo', medium: 'médio', high: 'alto' } as const
 const DOCS_MODELS_URL = 'https://aistudio.google.com/docs/models'
 
-type Busy = null | 'thinking' | 'provider' | 'model' | 'narration' | 'key' | 'use-existing' | 'verify' | 'remove' | 'test' | 'models'
+type Busy = null | 'thinking' | 'provider' | 'model' | 'narration' | 'key' | 'use-existing' | 'verify' | 'remove' | 'test' | 'models' | 'service'
 type ConfirmPanel = null | 'use-existing' | 'remove' | 'test' | 'models'
 
 // COMANDO 078: carregar a lista usa a chave guardada e faz uma requisição de listagem (sem gerar texto).
@@ -67,7 +68,7 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
   const [confirmPanel, setConfirmPanel] = useState<ConfirmPanel>(null)
   const [testResult, setTestResult] = useState<TestConnectionView | null>(null)
   // Escolhas em andamento (estado otimista): aparecem na hora e são desfeitas se a gravação falhar.
-  const [providerChoice, setProviderChoice] = useState<'gemini' | null | undefined>(undefined)
+  const [providerChoice, setProviderChoice] = useState<'gemini' | 'compatible' | null | undefined>(undefined)
   const [narrationChoice, setNarrationChoice] = useState<boolean | undefined>(undefined)
   const [catalog, setCatalog] = useState<ModelCatalogView | null>(null)
   const [catalogFilter, setCatalogFilter] = useState('')
@@ -104,7 +105,8 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
       }
       // Última lista carregada nesta sessão do servidor (sem credencial e sem provedor).
       const listed = await fetchModelCatalog()
-      if (active && listed.ok && listed.value.loadedAt !== null) setCatalog(listed.value)
+      // A lista de outro serviço não é da Gemini: ela é carregada de novo na seção do serviço.
+      if (active && listed.ok && listed.value.loadedAt !== null && !(result.ok && result.value.provider === 'compatible')) setCatalog(listed.value)
     })()
     return () => {
       active = false
@@ -115,9 +117,9 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
     if (!loading) providerInputRef.current?.focus()
   }, [loading])
 
-  function applyView(next: NarratorSettingsView, text: string) {
+  function applyView(next: NarratorSettingsView, text: string | null) {
     setView(next)
-    setFeedback({ tone: 'ok', text })
+    if (text !== null) setFeedback({ tone: 'ok', text })
     onChanged()
   }
 
@@ -125,7 +127,7 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
     setFeedback({ tone: 'error', text })
   }
 
-  async function changeProvider(value: 'gemini' | null) {
+  async function changeProvider(value: 'gemini' | 'compatible' | null) {
     if (busy !== null) return
     setBusy('provider')
     setFeedback(null)
@@ -133,7 +135,10 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
     const result = await updateNarratorSettings({ provider: value })
     setBusy(null)
     setProviderChoice(undefined)
-    if (result.ok) applyView(result.value, value === null ? 'Nenhum provedor escolhido. A narração automática está desligada.' : 'Google Gemini escolhido como provedor.')
+    if (result.ok) {
+      const chosen = value === 'gemini' ? 'Google Gemini escolhido como provedor.' : 'Outro serviço escolhido. Informe o serviço, a chave e o modelo.'
+      applyView(result.value, value === null ? 'Nenhum provedor escolhido. A narração automática está desligada.' : chosen)
+    }
     else fail(settingsErrorMessage(result.code, result.message))
   }
 
@@ -278,6 +283,19 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
     }
   }
 
+  const runService: RunSettings = async (work, onOk) => {
+    if (busy !== null) return
+    setBusy('service')
+    setFeedback(null)
+    const result = await work()
+    setBusy(null)
+    if (result.ok) onOk(result.value)
+    else fail(settingsErrorMessage(result.code, result.message))
+  }
+
+  // Com outro serviço escolhido, as seções da narração pela Gemini dão lugar às dele; a chave Gemini continua (imagens).
+  const usingService = view?.provider === 'compatible'
+
   const keyPlaceholder = `Cole a chave (de ${API_KEY_MIN_LENGTH} a ${API_KEY_MAX_LENGTH} caracteres)`
   const storedBySource = view?.credential.source ?? 'none'
   const blocker = view ? narrationBlocker(view) : null
@@ -358,6 +376,16 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
                     <input
                       type="radio"
                       name={`${baseId}-provider-choice`}
+                      value="compatible"
+                      checked={(providerChoice !== undefined ? providerChoice : view.provider) === 'compatible'}
+                      onChange={() => void changeProvider('compatible')}
+                    />
+                    <span>Outro serviço (OpenAI, DeepSeek, OpenRouter, Ollama e outros)</span>
+                  </label>
+                  <label className="narrator-radio">
+                    <input
+                      type="radio"
+                      name={`${baseId}-provider-choice`}
                       value="none"
                       checked={(providerChoice !== undefined ? providerChoice : view.provider) === null}
                       onChange={() => void changeProvider(null)}
@@ -367,6 +395,10 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
                 </fieldset>
               </section>
 
+              {usingService && <NarratorServiceSections baseId={baseId} view={view} disabled={busy !== null} run={runService} onView={applyView} />}
+
+              {!usingService && (
+              <>
               <section className="narrator-section" aria-labelledby={`${baseId}-model-title`}>
                 <h3 id={`${baseId}-model-title`}>Modelo</h3>
                 <div className="model-catalog">
@@ -502,8 +534,12 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
                 </p>
               </section>
 
+              </>
+              )}
+
               <section className="narrator-section" aria-labelledby={`${baseId}-key-title`}>
-                <h3 id={`${baseId}-key-title`}>Chave da API</h3>
+                <h3 id={`${baseId}-key-title`}>{usingService ? 'Chave da Gemini (usada nas imagens)' : 'Chave da API'}</h3>
+                {usingService && <p className="hint">As imagens continuam usando a Gemini. Sem essa chave, a narração funciona, mas não há geração de imagem.</p>}
                 <p className="hint">{credentialSourceLabel(storedBySource)}.</p>
                 {view.credential.stored && <p className="hint">Por segurança, a chave nunca é exibida. Você pode verificá-la, substituí-la ou removê-la.</p>}
 
@@ -602,6 +638,8 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
               </section>
 
               <ImageSettingsSection baseId={baseId} />
+              {!usingService && (
+              <>
               <section className="narrator-section" aria-labelledby={`${baseId}-narration-title`}>
                 <h3 id={`${baseId}-narration-title`}>Narração pela Gemini</h3>
                 <label className="narrator-checkbox" htmlFor={narrationId}>
@@ -656,6 +694,9 @@ export function NarratorSettingsDialog({ onClose, onChanged, returnFocusRef }: N
                   <p className="hint">Último teste: {view.lastTest.ok ? 'bem-sucedido' : 'falhou'}.</p>
                 )}
               </section>
+
+              </>
+              )}
 
               {feedback && (
                 <p className={feedback.tone === 'ok' ? 'narrator-feedback is-ok' : 'form-error'} role={feedback.tone === 'ok' ? 'status' : 'alert'}>

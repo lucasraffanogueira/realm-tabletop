@@ -33,7 +33,7 @@ export function NarratorTurnBanner(props: NarratorTurnBannerProps) {
   return (
     <section className="narrator-banner" aria-label="Estado do narrador">
       <div className="narrator-mode">
-        <span className={`narrator-badge${ready && status?.provider.kind === 'gemini' ? ' is-real' : ''}${ready ? '' : ' is-off'}`}>{narratorModeShortLabel(status)}</span>
+        <span className={`narrator-badge${ready && (status?.provider.kind === 'gemini' || status?.provider.kind === 'compatible') ? ' is-real' : ''}${ready ? '' : ' is-off'}`}>{narratorModeShortLabel(status)}</span>
         {(!ready || statusError) && <span className="hint">{statusError ?? narratorModeText(status)}</span>}
       </div>
 

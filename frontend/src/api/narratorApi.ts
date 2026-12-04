@@ -10,7 +10,7 @@ export interface NarratorAvailability {
 
 export interface NarratorStatus {
   // Provedor selecionado pelo ambiente. kind é null quando não há provedor (não configurado ou configuração inválida).
-  provider: { kind: 'simulated' | 'gemini' | null; label: string | null; simulated: boolean }
+  provider: { kind: 'simulated' | 'gemini' | 'compatible' | null; label: string | null; simulated: boolean }
   availability: NarratorAvailability
   integration: { configured: boolean; reason: string } | null
   maxAttempts: number

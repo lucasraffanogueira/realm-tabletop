@@ -29,6 +29,7 @@ export type NarratorFailureCode =
   | 'credential_unavailable'
   | 'output_truncated'
   | 'invalid_request'
+  | 'context_too_large'
 
 // Mensagens curtas, em português, sem detalhes técnicos. O detalhe fica só no log, sem dados sensíveis.
 export const NARRATOR_FAILURE_MESSAGES: Record<NarratorFailureCode, string> = {
@@ -52,6 +53,8 @@ export const NARRATOR_FAILURE_MESSAGES: Record<NarratorFailureCode, string> = {
     'A resposta do modelo foi interrompida pelo limite de saída antes de terminar. O trecho incompleto não foi gravado como narração. Sua ação foi guardada; você pode repetir a resposta.',
   invalid_request:
     'O provedor recusou os parâmetros enviados (por exemplo, o nível de raciocínio escolhido pode não ser aceito por este modelo). Nada foi trocado em silêncio: ajuste em Configurações do Narrador. Sua ação foi guardada.',
+  context_too_large:
+    'O texto desta campanha é maior do que este modelo (ou o limite da sua conta no serviço) aceita. Escolha um modelo com contexto maior em Configurações do Narrador. Sua ação foi guardada.',
 }
 
 // Falhas que podem ser repetidas por ação explícita do jogador (sem tentativa automática).
@@ -74,6 +77,7 @@ export const NARRATOR_RETRYABLE: Record<NarratorFailureCode, boolean> = {
   credential_unavailable: true,
   output_truncated: true,
   invalid_request: false,
+  context_too_large: false,
 }
 
 // Diagnóstico técnico de uma chamada, sem texto, sem chave e sem prompt (COMANDO 078). Guardado no resumo do turno.
@@ -117,8 +121,15 @@ export type NarratorOutcome =
   | { ok: true; text: string; model: string | null; diagnostics?: NarratorDiagnostics }
   | { ok: false; code: NarratorFailureCode; retryable: boolean; message: string; diagnostics?: NarratorDiagnostics }
 
+export type NarratorProviderKind = 'simulated' | 'gemini' | 'compatible'
+
+// Adaptador de um modelo real: além de narrar, informa se está configurado (sem ler a chave).
+export interface TextModelAdapter extends NarratorProvider {
+  status(): { configured: boolean; reason: string }
+}
+
 export interface NarratorProvider {
-  readonly kind: 'simulated' | 'gemini'
+  readonly kind: NarratorProviderKind
   readonly label: string
   generateTurn(request: NarratorRequest): Promise<NarratorOutcome>
   // Streaming (COMANDO 079): emite fragmentos de texto à medida que chegam e devolve o desfecho final. Opcional: quem não
