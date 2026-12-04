@@ -1,0 +1,42 @@
+﻿{
+  "name": "frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "test": "node --test tests/unit/tabletopGeometry.test.ts tests/unit/tabletopOverlays.test.ts tests/unit/tabletopScenarios.test.ts tests/unit/tabletopFloorFit.test.ts tests/unit/tokenSprite.test.ts tests/unit/speakerColors.test.ts tests/unit/characterDataTree.test.ts tests/unit/sectionDraft.test.ts tests/unit/summaryState.test.ts tests/unit/narrativeChat.test.ts tests/unit/narrativeState.test.ts tests/unit/richText.test.ts tests/unit/richTextSecurity.test.ts tests/unit/gmGuides.test.ts tests/unit/npcColor.test.ts tests/unit/npcCardState.test.ts tests/unit/characterSheetState.test.ts tests/unit/narratorTurnState.test.ts tests/unit/narratorSettingsState.test.ts tests/unit/narrativeLayout.test.ts tests/unit/speakerColors.test.ts tests/unit/richTextGuideFormat.test.ts",
+    "preview": "vite preview",
+    "test:component": "node tests/component/run.mjs",
+    "test:e2e": "node e2e/narrative.e2e.mjs",
+    "test:e2e:gm": "node e2e/gmGuides.e2e.mjs",
+    "test:e2e:npc": "node e2e/npcCards.e2e.mjs",
+    "test:e2e:sheet": "node e2e/characterSheet.e2e.mjs",
+    "test:e2e:cycle": "node e2e/narrativeCycle.e2e.mjs",
+    "test:e2e:settings": "node e2e/narratorSettings.e2e.mjs",
+    "test:e2e:078": "node e2e/chat078.e2e.mjs",
+    "typecheck:tests": "tsc -p tsconfig.tests.json"
+  },
+  "dependencies": {
+    "dompurify": "^3.4.18",
+    "markdown-it": "^15.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
+    "oxlint": "^1.90.0",
+    "playwright-core": "^1.65.1",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.6"
+  }
+}

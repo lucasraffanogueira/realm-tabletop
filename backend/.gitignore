@@ -1,0 +1,13 @@
+node_modules
+dist
+
+# Banco de dados local (nunca versionar dados reais)
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+
+# Segredos locais
+.env
+.env.*

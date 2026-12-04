@@ -1,0 +1,850 @@
+/* COMANDO 078 — reconstrução da experiência de chat.
+   Referência funcional: conversa ampla ao lado da barra lateral, texto legível sem serifa, avatares à esquerda,
+   cabeçalho e faixa do narrador baixos, composer fixo na base que cresce com o texto e nunca cobre mensagens.
+   Implementação e arte próprias; nenhum asset de terceiros. Carregado depois de App.css e narrator.css. */
+
+:root {
+  --sidebar-width: 256px;
+  --sidebar-rail: 52px;
+  /* Largura máxima da área de leitura: larga o bastante para aproveitar 1920 px sem linhas absurdas. */
+  --chat-max: 1480px;
+  --chat-gutter: clamp(12px, 2.2vw, 36px);
+  --narrative-size: clamp(15px, 0.28vw + 11.6px, 17px);
+  --narrator-panel: #181c25;
+  --narrator-panel-border: #232a38;
+}
+
+/* ---------- Estrutura geral ---------- */
+
+.app {
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app.is-sidebar-collapsed {
+  grid-template-columns: var(--sidebar-rail) minmax(0, 1fr);
+}
+
+.sidebar {
+  gap: 18px;
+  padding: 14px 12px;
+}
+
+.sidebar .brand {
+  padding: 2px 4px 4px;
+}
+
+.sidebar-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sidebar-toggle:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.sidebar.is-collapsed {
+  align-items: center;
+  gap: 14px;
+  padding: 12px 8px;
+  overflow: hidden;
+}
+
+.sidebar.is-collapsed .sidebar-toggle {
+  margin-left: 0;
+}
+
+.main {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---------- Cabeçalho compacto ---------- */
+
+.campaign-header {
+  align-items: center;
+  gap: 10px 16px;
+  padding: 10px var(--chat-gutter);
+}
+
+.campaign-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.campaign-header h1 {
+  font-size: 21px;
+  line-height: 1.2;
+}
+
+.campaign-title .campaign-meta {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* ---------- Barra de ferramentas do chat ---------- */
+
+.narrative-toolbar {
+  gap: 6px 14px;
+  padding: 5px var(--chat-gutter);
+}
+
+.narrative-tools .btn-small {
+  padding-top: 3px;
+  padding-bottom: 3px;
+  font-size: 12px;
+}
+
+/* ---------- Área de mensagens ---------- */
+
+.narrative-scroll {
+  padding: 18px var(--chat-gutter) 20px;
+  gap: 14px;
+  /* Mantém a posição de leitura quando conteúdo acima muda de tamanho. */
+  overflow-anchor: auto;
+  scroll-padding-bottom: 24px;
+}
+
+.narrative-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: var(--chat-max);
+  margin: 0 auto;
+}
+
+.narrative-list {
+  max-width: none;
+  gap: 14px;
+}
+
+/* Sem content-visibility: a altura estimada das mensagens fora da tela causava saltos de rolagem (COMANDO 078). */
+.narrative-item {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.narrative-empty,
+.narrative-unavailable {
+  max-width: var(--chat-max);
+}
+
+/* Avatares */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #202635;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-sm {
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.avatar-md {
+  width: 48px;
+  height: 48px;
+  font-size: 16px;
+}
+
+.avatar-lg {
+  width: 88px;
+  height: 88px;
+  font-size: 28px;
+}
+
+.avatar-player {
+  background: #1b2638;
+  color: var(--player);
+}
+
+.avatar-narrator {
+  background: #2a2417;
+  color: var(--accent);
+}
+
+.avatar-mark {
+  width: 62%;
+  height: 62%;
+}
+
+.avatar-initials {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Mensagens: painel com nome no topo, como um bloco de leitura. */
+.narrative-item .entry {
+  min-width: 0;
+  padding: 12px 20px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--narrator-panel-border);
+  background: var(--narrator-panel);
+}
+
+.narrative-item .entry-narration,
+.narrative-item .entry-dialogue {
+  border-left: 1px solid var(--narrator-panel-border);
+}
+
+.narrative-item .entry-by-player {
+  background: var(--player-bg);
+  border-color: var(--player-border);
+}
+
+.narrative-item .entry-head {
+  margin-bottom: 8px;
+}
+
+.narrative-item .entry-author {
+  font-size: 14px;
+}
+
+.narrative-item .entry-by-gm .entry-author {
+  color: var(--accent);
+}
+
+.narrative-item .entry-by-player .entry-author {
+  color: var(--player);
+}
+
+/* Tipografia de leitura: sem serifa, corpo 15–17 px, entrelinha confortável. */
+.narrative-item .entry-text,
+.narrative-item .entry-narration .entry-text,
+.narrative-item .entry-dialogue .entry-text,
+.narrative-item .entry-action .entry-text {
+  font-family: var(--font-ui);
+  font-size: var(--narrative-size);
+  line-height: 1.62;
+  font-style: normal;
+  color: #e4e0d6;
+}
+
+.narrative-item .entry-dialogue .entry-text {
+  font-style: italic;
+}
+
+/* Texto ocupa a largura do quadro da mensagem (sem limite de caracteres por linha). */
+.narrative-item .entry-text {
+  max-width: none;
+  line-height: 1.75;
+}
+
+.narrative-item .rich-text p {
+  margin: 0 0 1em;
+}
+
+.narrative-item .rich-text > :last-child {
+  margin-bottom: 0;
+}
+
+.narrative-item .rich-text h1,
+.narrative-item .rich-text h2,
+.narrative-item .rich-text h3,
+.narrative-item .rich-text h4 {
+  margin: 0.9em 0 0.4em;
+  font-family: var(--font-ui);
+  line-height: 1.3;
+  color: #f1ece0;
+}
+
+.narrative-item .rich-text h1 {
+  font-size: 1.22em;
+}
+
+.narrative-item .rich-text h2 {
+  font-size: 1.12em;
+}
+
+.narrative-item .rich-text h3,
+.narrative-item .rich-text h4 {
+  font-size: 1.02em;
+}
+
+.narrative-item .rich-text > h1:first-child,
+.narrative-item .rich-text > h2:first-child,
+.narrative-item .rich-text > h3:first-child {
+  margin-top: 0;
+}
+
+.narrative-item .rich-text ul,
+.narrative-item .rich-text ol {
+  margin: 0.3em 0 0.8em;
+  padding-left: 1.4em;
+}
+
+.narrative-item .rich-text li {
+  margin: 0.2em 0;
+}
+
+.narrative-item .rich-text strong {
+  color: #f4efe2;
+}
+
+.narrative-item .rich-text blockquote {
+  margin: 0.6em 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+/* Faixa de HUD da cena (primeira linha "[ILWR] ..." ou "| ... |"): texto puro, compacto, separado do corpo. */
+.narrative-hud {
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: rgba(201, 164, 92, 0.07);
+  color: #d8cfb9;
+  font-size: calc(var(--narrative-size) - 1.5px);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.narrative-meta {
+  margin-top: 10px;
+  font-size: 11.5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+/* Espera no fluxo da conversa: compacta, perto da última ação. Sem animação de digitação falsa. */
+.narrative-waiting-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px dashed var(--narrator-panel-border);
+  border-radius: 10px;
+  background: rgba(24, 28, 37, 0.6);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.narrative-elapsed {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(201, 164, 92, 0.25);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: realm-spin 0.9s linear infinite;
+}
+
+@keyframes realm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Botão para voltar ao fim quando o jogador está lendo mensagens antigas. */
+.narrative-jump {
+  position: sticky;
+  bottom: 8px;
+  align-self: center;
+  z-index: 2;
+  padding: 6px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: #1f1a10;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- PhotoPlayer ---------- */
+
+.photo-player {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 0 6px 62px;
+}
+
+/* Photoplay e, ao lado, o token do protagonista (o mesmo do mapa). Em tela estreita, o token desce. */
+.photo-player-media {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.photo-player-frame img {
+  display: block;
+  width: min(420px, 100%);
+  max-height: 520px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+
+.photo-player-frame img.is-hidden {
+  display: none;
+}
+
+.photo-player-empty {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 560px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.photo-player-empty p {
+  margin: 0;
+}
+
+.photo-player-actions,
+.photo-player-narrator,
+.photo-player-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.photo-player-narrator {
+  margin-left: 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border-soft);
+}
+
+.photo-player-confirm {
+  padding: 8px 12px;
+  border: 1px solid rgba(201, 120, 92, 0.5);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.photo-player .hint,
+.photo-player .form-error {
+  margin: 0;
+}
+
+/* ---------- Composer fixo na base ---------- */
+
+.narrative-composer {
+  flex: none;
+  gap: 6px;
+  padding: 8px var(--chat-gutter) 10px;
+}
+
+.narrative-composer-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: var(--chat-max);
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.narrative-fieldset,
+.narrative-actions {
+  max-width: none;
+}
+
+.narrative-fieldset {
+  gap: 8px;
+}
+
+.narrative-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+}
+
+.narrative-manual[hidden] {
+  display: none;
+}
+
+.narrative-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.narrative-textarea {
+  flex: 1;
+  min-height: 46px;
+  max-height: 240px;
+  padding: 11px 14px;
+  resize: none;
+  overflow-y: auto;
+  font-size: var(--narrative-size);
+  line-height: 1.5;
+}
+
+.narrative-send {
+  flex: none;
+  min-height: 46px;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+.narrative-actions {
+  gap: 8px;
+  font-size: 12px;
+}
+
+.narrative-actions .hint {
+  font-size: 12px;
+}
+
+/* Faixa do narrador integrada ao composer: uma linha baixa; mensagens e ações só quando necessárias. */
+.narrator-banner {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.narrator-banner .narrator-mode {
+  gap: 6px;
+  font-size: 12px;
+}
+
+.narrator-badge {
+  font-size: 11.5px;
+}
+
+.narrator-badge.is-off {
+  color: #e0b4a2;
+  border-color: rgba(224, 180, 162, 0.4);
+  background: rgba(224, 180, 162, 0.08);
+}
+
+.narrator-banner .narrator-state,
+.narrator-banner .form-error,
+.narrator-banner .narrator-notices {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+.narrator-banner .narrator-actions:empty {
+  display: none;
+}
+
+/* ---------- Telas médias e celular ---------- */
+
+@media (max-width: 1100px) {
+  :root {
+    --sidebar-width: 232px;
+  }
+}
+
+@media (max-width: 860px) {
+  .app,
+  .app.is-sidebar-collapsed {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  /* Recolhida: uma faixa superior mínima. Expandida: gaveta por cima, com rolagem própria, que não tapa o composer
+     depois de fechada. */
+  .sidebar.is-collapsed {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 6px 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .app:not(.is-sidebar-collapsed) .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 20;
+    width: min(320px, 88vw);
+    overflow-y: auto;
+    border-right: 1px solid var(--border-soft);
+    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.5);
+  }
+
+  .main {
+    min-height: 0;
+    grid-row: 2;
+  }
+
+  .narrative-item {
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .narrative-item .avatar-md {
+    width: 34px;
+    height: 34px;
+    font-size: 13px;
+  }
+
+  .narrative-item .entry {
+    padding: 10px 12px 8px;
+  }
+
+  .photo-player {
+    padding-left: 0;
+  }
+
+  .campaign-header h1 {
+    font-size: 18px;
+  }
+
+  .header-actions .btn-small {
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+/* Campanhas de exemplo (somente visualização): a mesma largura de leitura. */
+.log {
+  padding: 18px var(--chat-gutter) 16px;
+}
+
+.log > *,
+.composer textarea,
+.composer-bar {
+  max-width: var(--chat-max);
+}
+
+.composer {
+  padding: 8px var(--chat-gutter) 10px;
+}
+
+/* ---------- Notas da campanha: janela ampla (COMANDO 078, referências 06–08) ---------- */
+.notes-dialog,
+.notes-dialog.is-wide {
+  width: min(1600px, 96vw);
+  height: calc(100dvh - 40px);
+  max-height: none;
+}
+
+.notes-panel {
+  padding: 20px 24px;
+}
+
+@media (max-width: 860px) {
+  .modal-backdrop {
+    padding: 8px;
+  }
+
+  .notes-dialog,
+  .notes-dialog.is-wide {
+    width: 100%;
+    height: calc(100dvh - 16px);
+  }
+}
+
+/* ---------- Configurações do narrador: lista de modelos ---------- */
+.narrator-settings {
+  width: min(760px, 100%);
+}
+
+.model-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.model-filter {
+  width: 100%;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+}
+
+.model-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.model-option:hover {
+  background: var(--surface-raised);
+}
+
+.model-option.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.model-option code {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.model-name {
+  font-weight: 600;
+}
+
+.model-meta {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* Streaming do narrador (COMANDO 079): texto puro enquanto chega; Markdown só na conclusão. */
+.narrative-stream {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.narrative-stream-text {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-ui);
+  font-size: var(--narrative-size);
+  line-height: 1.62;
+  color: #e4e0d6;
+}
+
+.narrative-stream-state {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.narrative-stream-wait {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+/* Falas coloridas (COMANDO 079, item 6): cores da paleta NPC, todas com contraste >= 4,5 no fundo escuro do chat. */
+.speaker-tag {
+  font-weight: 700;
+  border-bottom: 1px dotted currentColor;
+  padding-bottom: 0.05rem;
+}
+.narrative-item .rich-text strong.speaker-tag.speaker-c0 { color: #E0B25A; }
+.narrative-item .rich-text strong.speaker-tag.speaker-c1 { color: #6FCF97; }
+.narrative-item .rich-text strong.speaker-tag.speaker-c2 { color: #56CCF2; }
+.narrative-item .rich-text strong.speaker-tag.speaker-c3 { color: #BB86FC; }
+.narrative-item .rich-text strong.speaker-tag.speaker-c4 { color: #F2994A; }
+.narrative-item .rich-text strong.speaker-tag.speaker-c5 { color: #F28B82; }
+.narrative-item .rich-text strong.speaker-tag.speaker-c6 { color: #7FD1C7; }
+.narrative-item .rich-text strong.speaker-tag.speaker-c7 { color: #F2C94C; }
+/* Pastas dos GM Guides (COMANDO 079, item 5): organização visual. Não altera o contexto do narrador. */
+.gm-folder-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: end;
+  margin-bottom: 0.4rem;
+}
+.gm-folder-name {
+  display: grid;
+  gap: 0.15rem;
+  flex: 1 1 10rem;
+}
+.gm-folder {
+  margin-top: 0.4rem;
+  border-left: 2px solid var(--border, #2b3345);
+  padding-left: 0.4rem;
+}
+.gm-folder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.gm-folder-toggle {
+  background: none;
+  border: 0;
+  color: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  padding: 0.2rem 0;
+}
+.gm-folder-select {
+  max-width: 8.5rem;
+}
+
+/* Snapshot da narração: botão no rodapé e a imagem da cena dentro do quadro. */
+.narrative-snapshot { flex-basis: 100%; margin: 8px 0 0; }
+.narrative-snapshot img { display: block; width: 100%; max-height: 520px; object-fit: contain; border-radius: 8px; background: rgba(0, 0, 0, 0.25); }

@@ -1,0 +1,28 @@
+# Dependências e saídas
+node_modules/
+dist/
+
+# Dados e segredos: nunca versionar
+/backend/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+.env
+.env.*
+*.log
+*.zip
+backups/
+
+# Material interno, mantido só nesta máquina (capturas, histórico de trabalho, dados de campanha)
+docs/evidencias/
+docs/referencias/
+docs/PROJECT_HANDOFF.md
+docs/SESSION_HANDOFF_*.md
+docs/PLANO_ATIVACAO_*.md
+docs/RELATORIO_*.md
+docs/AUDITORIA_*.md
+docs/REALM_TABLETOP_PROMPT_MESTRE_*.md
+INICIO_PROXIMA_CONVERSA.md
+teste-acesso.txt
+.claude/

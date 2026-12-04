@@ -1,0 +1,59 @@
+/* Ciclo narrativo (COMANDO 076): faixa do narrador acima do composer. Usa os tokens do Book Mode (index.css). */
+
+.narrator-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border-soft);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.narrator-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.narrator-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.82rem;
+  background: var(--accent-soft);
+}
+
+.narrator-badge.is-real {
+  color: var(--text);
+  background: var(--surface-raised);
+}
+
+.narrator-state {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.narrator-notices {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.narrator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .narrator-banner {
+    padding: 8px 10px;
+  }
+}

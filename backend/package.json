@@ -1,0 +1,23 @@
+{
+  "name": "realm-tabletop-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "db:init": "tsx src/db/init.ts",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "test": "node --import tsx --test src/characterDataFolders.test.ts src/npcPortrait.test.ts src/assistants/assistants.test.ts src/assistants/tabletopAssistant.test.ts src/tabletop/tabletop.test.ts src/tabletop/terrainRules.test.ts src/tabletop/terrainApi.test.ts src/tabletop/scenarios.test.ts src/tabletop/locationSuggestions.test.ts src/tabletop/locationContext.test.ts src/tabletop/locationArchitecture.test.ts src/imageAi/simulatedImage.test.ts src/tabletop/locationTransfers.test.ts src/tabletop/locationNpcCandidates.test.ts src/tabletop/scenePresence.test.ts src/tabletop/npcCardScene.test.ts src/tabletop/protagonistFacts.test.ts src/imageAi/referenceImages.test.ts src/assistants/npcCategories.test.ts src/tabletop/layout.test.ts src/tabletop/layout.narrativa.test.ts src/tabletop/estalagem.test.ts src/tabletop/realLocationText.test.ts src/imageAi/imageAi.test.ts src/assistants/tabletopMovementAssistant.test.ts src/db/migrationCompatibility.test.ts src/db/narrativeDeleteGuards.test.ts src/db/persistence.test.ts src/app.test.ts src/campaignInput.test.ts src/db/characterData.test.ts src/characterDataApi.test.ts src/characterDataCreate.test.ts src/characterDataDelete.test.ts src/characterDataPatch.test.ts src/db/campaignSummary.test.ts src/db/campaignSummaryRepository.test.ts src/campaignSummaryInput.test.ts src/campaignSummaryApi.test.ts src/narrativeInput.test.ts src/narrativeApi.test.ts src/db/narrativeMigration.test.ts src/db/narrativeRepository.test.ts src/db/databasePath.test.ts src/db/dataRootConfig.test.ts src/db/sqliteFile.test.ts src/db/databaseIdentity.test.ts src/appRoutes.test.ts src/gmGuideInput.test.ts src/gmGuideContext.test.ts src/gmGuideApi.test.ts src/db/gmGuideMigration.test.ts src/campaignDeletionProtection.test.ts src/db/migrationInterruption.test.ts src/db/npcCardMigration.test.ts src/npcCardInput.test.ts src/npcCardApi.test.ts src/characterSheetInput.test.ts src/characterSheetApi.test.ts src/db/characterSheetMigration.test.ts src/db/identityStartup.test.ts src/db/writeGuard.test.ts src/db/storageActivation.test.ts src/narrator/narrator.test.ts src/narrator/availability.test.ts src/narrator/narratorSettings.test.ts src/narrator/credentialStore.test.ts src/narratorSettingsApi.test.ts src/narratorContext.test.ts src/db/narrativeTurnMigration.test.ts src/narrativeTurnApi.test.ts src/narrator078.test.ts src/narrator079.test.ts src/narratorClosing.test.ts src/narratorGuidePrompt.test.ts src/campaignFiles.test.ts src/narrator/geminiThinkingTrace.test.ts src/memory/autoSummary.test.ts src/memory/memoryRoutes.test.ts src/dice/diceEngine.test.ts src/dice/diceRoutes.test.ts src/memory/autoUpdate.test.ts src/narrator/geminiStream.test.ts src/memory/nomenclature.test.ts src/gmGuideFolders.test.ts src/db/initCommand.test.ts"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

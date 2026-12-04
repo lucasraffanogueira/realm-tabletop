@@ -1,0 +1,146 @@
+/* Configurações do Narrador (COMANDO 077). Usa somente os tokens existentes do projeto. */
+
+.narrator-settings {
+  width: min(680px, 100%);
+  max-height: min(860px, calc(100vh - 48px));
+  display: flex;
+  flex-direction: column;
+}
+
+.narrator-settings-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 8px;
+}
+
+.narrator-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.narrator-section h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+}
+
+.narrator-state-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  font-size: 0.85rem;
+}
+
+.narrator-state-pill.is-ok {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.narrator-state-pill.is-warning {
+  border-style: dashed;
+}
+
+.narrator-state-pill.is-error {
+  border-color: #c0392b;
+  color: #e57373;
+}
+
+.narrator-radio-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.narrator-radio-group legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.narrator-radio,
+.narrator-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.narrator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.narrator-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border-soft);
+  border-radius: var(--radius);
+}
+
+.narrator-confirm p {
+  margin: 0;
+}
+
+.narrator-test-result {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-soft);
+}
+
+.narrator-test-result.is-ok {
+  border-color: var(--accent);
+}
+
+.narrator-test-result.is-error {
+  border-color: #c0392b;
+}
+
+.narrator-feedback {
+  margin: 0;
+}
+
+.narrator-feedback.is-ok {
+  color: var(--accent);
+}
+
+/* Linha da barra lateral "Provedor de IA" vira um botão, mantendo o mesmo visual da linha. */
+.setting-button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.setting-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+@media (max-width: 640px) {
+  .narrator-settings {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+  }
+}
